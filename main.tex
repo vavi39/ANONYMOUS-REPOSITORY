@@ -1,0 +1,404 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,tabularx,array}
+\usepackage{enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{hyperref}
+\usepackage{xurl}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{caption}
+
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+\setlist{nosep}
+\setlength{\emergencystretch}{2em}
+\setlength{\headheight}{14pt}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{Exact finite-state model for ternary mixed manna}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  columns=fullflexible,
+  breaklines=true,
+  frame=single,
+  numbers=none,
+  showstringspaces=false
+}
+
+\title{An Exact Finite-State Game Formulation and Bounded Computational Census\\
+for Simultaneous PROP1 in Ternary Online Mixed-Manna Allocation}
+\author{Anonymous Author(s)}
+\date{1 January 2027}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study an online allocation game with indivisible mixed manna, ternary additive valuations in $\{-1,0,+1\}$, and exact advance knowledge of each agent's total number of goods and chores. The fairness target is simultaneous proportionality up to one item (PROP1) for mixed manna, goods, and chores. We give an explicit finite-state representation, derive exact state transitions and terminal tests, prove two monotone-potential pruning rules, and establish a deterministic minimax recurrence. The recurrence is exact against an adaptive adversary because each nonzero arrival decreases the total remaining valuation count. We also justify a terminal-state canonicalisation and an agent-permutation symmetry reduction. We implement the resulting dynamic program and compare it with a separate labelled-state reference solver that uses direct allocated-good and allocated-chore counts, without slack variables, symmetry sorting, or potential pruning. Exhaustive computations cover all 219 profiles with one to three agents and per-agent totals at most two; all 35 four-agent profiles with per-agent totals at most one; and all 495 four-agent profiles, up to agent relabelling, with per-agent goods and chores totals in $\{0,1,2\}$. Every tested profile is winning. Independent labelled-state checks produce no disagreement on all 219 profiles for at most three agents, all 35 four-agent profiles at bound one, and six selected four-agent profiles at bound two. These finite computations do not settle the unrestricted four-agent question, do not extend to real-valued valuations, and do not establish an eligibility-constrained or prediction-robust guarantee. The contribution is an exact, reproducible bounded-instance analysis rather than a claimed resolution of the open general problem.
+\end{abstract}
+
+\noindent\textbf{Keywords:} online fair division; mixed manna; PROP1; ternary valuations; finite-state dynamic programming; adaptive adversary; computational enumeration.
+
+\section{Introduction}
+
+Fair division studies how indivisible resources should be allocated among agents with possibly different preferences. In online settings, items arrive sequentially and must be allocated irrevocably when they arrive. Mixed manna adds the possibility that an item is desirable to one agent and undesirable to another. In this setting, an agent's bundle can contain both goods and chores, and fairness on the net value of the bundle need not imply fairness on the goods and chores considered separately.
+
+Teh studies online mixed-manna allocation with predictions of agents' total goods values, total chore costs, net values, and frequency information \cite{teh2026}. The paper establishes, among other results, that with both goods and chores totals known, simultaneous PROP1 for mixed manna, goods, and chores is achievable for three agents, whereas the corresponding simultaneous guarantees are impossible for five or more agents. The four-agent case remains unresolved in the general model. In particular, the paper gives bounds on the extra mixed-manna allowance required when goods-side and chores-side PROP1 are both maintained \cite[Theorem 7.2 and Appendix F]{teh2026}.
+
+This paper isolates a finite subproblem of that setting. We restrict every agent-item valuation to $\{-1,0,+1\}$ and assume the exact goods and chores totals are known. This restriction makes the online game finite and permits exact minimax search. Our goal is not to claim a solution of the general four-agent problem. Instead, we formalise an exact state model, prove safe pruning rules, and report a reproducible computational census for bounded total profiles.
+
+\paragraph{Contributions.}
+\begin{enumerate}[label=(\roman*)]
+  \item We give an integer-slack state representation for simultaneous mixed-manna, goods, and chores PROP1 under ternary valuations and known totals.
+  \item We prove that the state is sufficient for the continuation game and derive its exact transition and terminal rules.
+  \item We prove monotonicity of two potentials and derive sound losing-state pruning conditions.
+  \item We justify terminal-state canonicalisation and a symmetry reduction under agent relabelling.
+  \item We give an exact minimax recurrence and a pseudo-polynomial state-space bound for fixed agent count.
+  \item We execute a finite census over 495 four-agent profiles with per-agent goods and chores totals at most two, and cross-check the solver against a separate labelled-state implementation on smaller and selected instances.
+\end{enumerate}
+
+The paper is intentionally conservative about novelty. Finite-state dynamic programming is a natural technique for bounded discrete games. Our contribution is the explicit state/transition/pruning formulation for this particular simultaneous-PROP1 game, together with a reproducible bounded census. We do not claim that the census resolves the general open case.
+
+\section{Related Work}
+
+The primary reference is Teh's study of online fair division of mixed manna with predictions \cite{teh2026}. Its model allows arbitrary additive real valuations and focuses on which predictions permit online fairness guarantees. Definition 2.1 in that paper defines mixed-manna PROP1 through the largest good outside an agent's bundle or the largest chore inside it; Definition 2.2 gives separate goods-side and chores-side PROP1. We adopt those definitions and specialise them to unit-magnitude ternary valuations.
+
+Neoh, Peters, and Teh study online fair division of indivisible goods with additional information, including total-value and frequency information, and develop learning-augmented guarantees \cite{neoh2026}. Their work provides important context for the role of advance information, but it is a goods-only model. Biburger, Megow, and Shahkarami study eligibility-constrained online fair division and explain why ordinary proportional shares may be unsuitable when items have restricted eligible sets \cite{biburger2026}. Their main results focus on identical valuations and goods or chores separately. We do not impose eligibility constraints in the present paper.
+
+Amanatidis et al. study online mixed-manna allocation with reordering buffers and focus on envy-freeness and EF1 \cite{amanatidis2026}. Choi, Li, and Teh study temporal EF1 for mixed manna and identify several tractable settings, including bounded numbers of item types and fixed-parameter regimes \cite{choi2026}. These papers use different fairness targets or additional allocation flexibility. Our setting is immediate and irrevocable allocation, exact known totals, ternary values, and final simultaneous PROP1.
+
+\section{Model and Fairness Notions}
+
+\subsection{Agents, items, and totals}
+Let $N=\{1,\ldots,n\}$ with $n\geq 2$. Items arrive one at a time. Each agent $i$ assigns each item $e$ a value
+\[
+  v_i(e)\in\{-1,0,+1\}.
+\]
+A positive value denotes a good, a negative value denotes a chore, and zero denotes neutrality. Let $G_i$ and $C_i$ be the exact number of goods and chores, respectively, that agent $i$ values at unit magnitude over the complete sequence. The net value is $V_i=G_i-C_i$.
+
+At each round $t$, the adversary reveals the full valuation vector
+\[
+  v(t)=(v_1(e_t),\ldots,v_n(e_t)),
+\]
+and the online algorithm irrevocably assigns $e_t$ to a recipient $a_t\in N$. The algorithm knows $(G_i,C_i)_{i\in N}$ before the first arrival. The adversary may choose later valuation vectors adaptively as a function of the previous allocation history, subject to the remaining per-agent totals. The sequence ends when all remaining goods and chores counts are zero. All-zero items can be deleted because they affect none of the fairness statistics.
+
+\subsection{Simultaneous PROP1}
+For a final allocation $A=(A_1,\ldots,A_n)$, write
+\[
+  u_i^+=\#\{e\in A_i:v_i(e)=+1\},\qquad
+  u_i^-=\#\{e\in A_i:v_i(e)=-1\}.
+\]
+Let $g_i$ be the maximum value, for agent $i$, of a good outside $A_i$, with $g_i=0$ if no such good exists. Let $c_i$ be the maximum cost, for agent $i$, of a chore inside $A_i$, with $c_i=0$ if no such chore exists. Under ternary valuations, $g_i,c_i\in\{0,1\}$. Define flags
+\[
+  p_i=\mathbf 1[g_i=1],\qquad q_i=\mathbf 1[c_i=1].
+\]
+The three conditions below are the ternary specialisation of mixed-manna PROP1 and the separate goods-side and chores-side PROP1 notions in \cite[Definitions 2.1--2.2]{teh2026}.
+
+\begin{definition}[Simultaneous PROP1]
+An allocation satisfies simultaneous PROP1 if, for every agent $i$,
+\begin{align*}
+  u_i^+ + p_i &\geq G_i/n, &&\text{(goods PROP1)},\\
+  u_i^- - q_i &\leq C_i/n, &&\text{(chores PROP1)},\\
+  u_i^+ - u_i^- + \max\{p_i,q_i\} &\geq (G_i-C_i)/n. &&\text{(mixed-manna PROP1)}
+\end{align*}
+\end{definition}
+
+\begin{lemma}[Integer form]\label{lem:integer}
+The three conditions above are equivalent to
+\begin{align*}
+  u_i^+ + p_i &\geq \left\lceil G_i/n\right\rceil,\\
+  u_i^- - q_i &\leq \left\lfloor C_i/n\right\rfloor,\\
+  u_i^+ - u_i^- + \max\{p_i,q_i\} &\geq \left\lceil (G_i-C_i)/n\right\rceil.
+\end{align*}
+\end{lemma}
+\begin{proof}
+Each left-hand side is an integer. For integer $z$ and real $x$, $z\geq x$ is equivalent to $z\geq\lceil x\rceil$, and $z\leq x$ is equivalent to $z\leq\lfloor x\rfloor$. Apply these equivalences to the three inequalities.
+\end{proof}
+
+\section{Exact Finite-State Representation}
+
+\subsection{State variables}
+At a history of the online game, let $r_i^g$ and $r_i^c$ be the numbers of still-unrevealed goods and chores, respectively, for agent $i$. Let $u_i^+$ and $u_i^-$ be the numbers of goods and chores already allocated to agent $i$ that she values at unit magnitude. Define the integer slacks
+\begin{align*}
+  \delta_i^g &= u_i^+ - \left\lceil G_i/n\right\rceil,\\
+  \delta_i^c &= \left\lfloor C_i/n\right\rfloor-u_i^-,\\
+  \delta_i^m &= u_i^+-u_i^- - \left\lceil (G_i-C_i)/n\right\rceil.
+\end{align*}
+The local state and global state are
+\[
+  \sigma_i=(r_i^g,r_i^c,\delta_i^g,\delta_i^c,\delta_i^m,p_i,q_i),
+  \qquad \sigma=(\sigma_1,\ldots,\sigma_n).
+\]
+The state stores remaining counts, the three fairness slacks, and the two one-item correction flags.
+
+\begin{lemma}[Initial state and terminal test]\label{lem:terminal}
+The initial local state is
+\[
+  \sigma_i^0=\left(G_i,C_i,-\left\lceil\frac{G_i}{n}\right\rceil,
+  \left\lfloor\frac{C_i}{n}\right\rfloor,
+  -\left\lceil\frac{G_i-C_i}{n}\right\rceil,0,0\right).
+\]
+If $r_i^g=r_i^c=0$, then agent $i$ satisfies all three PROP1 conditions if and only if
+\[
+  \delta_i^g+p_i\geq0,\qquad
+  \delta_i^c+q_i\geq0,\qquad
+  \delta_i^m+\max\{p_i,q_i\}\geq0.
+\]
+\end{lemma}
+\begin{proof}
+Initially no item has arrived or been allocated, so $u_i^+=u_i^-=p_i=q_i=0$, while all $G_i$ goods and $C_i$ chores remain. This gives the displayed initial state. If both remaining counts are zero, all future values of agent $i$ are zero, so the flags and allocated counts cannot change. Substituting the definitions of the slacks into the integer form in Lemma~\ref{lem:integer} gives the terminal test.
+\end{proof}
+
+\subsection{Transitions}
+Suppose the current valuation vector is $v\in\{-1,0,+1\}^n$ and the algorithm assigns the item to agent $a$. The transition for each agent $i$ is:
+\begin{itemize}
+  \item If $v_i=+1$, decrement $r_i^g$. If $i=a$, increment $\delta_i^g$ and $\delta_i^m$; otherwise set $p_i=1$.
+  \item If $v_i=-1$, decrement $r_i^c$. If $i=a$, decrement $\delta_i^c$ and $\delta_i^m$, and set $q_i=1$.
+  \item If $v_i=0$, leave the local state unchanged.
+\end{itemize}
+All flags are monotone: they can change from zero to one, but never from one to zero.
+
+\begin{lemma}[Exact transition]\label{lem:transition}
+The transition rules above preserve the state definitions exactly.
+\end{lemma}
+\begin{proof}
+A received good increases $u_i^+$ by one and therefore increases $\delta_i^g$ and $\delta_i^m$ by one. A good not received by $i$ is now outside $A_i$, so $p_i$ becomes one. A received chore increases $u_i^-$ by one, which decreases $\delta_i^c$ and $\delta_i^m$ by one and makes $q_i=1$. A chore not received by $i$ changes only the remaining chore count. A zero-valued item changes none of the statistics. These are exactly the stated updates.
+\end{proof}
+
+\begin{proposition}[Sufficiency of the state]\label{prop:sufficient}
+For fixed known totals, any two histories that induce the same global state have isomorphic continuation games and the same win/lose value for the deterministic online allocation player.
+\end{proposition}
+\begin{proof}
+The set of legal next valuation vectors depends only on the remaining counts $(r_i^g,r_i^c)_{i\in N}$: coordinate $i$ may be $+1$ only if $r_i^g>0$, may be $-1$ only if $r_i^c>0$, and may always be zero. The recipient's choice is an element of $N$. By Lemma~\ref{lem:transition}, the successor state is a function only of the current state, the revealed valuation vector, and the recipient. By Lemma~\ref{lem:terminal}, the terminal outcome is also determined by the state. Thus, from equal states, the adversary has the same legal moves, the algorithm has the same responses, and corresponding choices lead to equal successor states. Induction on the total number of remaining nonzero valuation incidences proves that the continuation games are isomorphic.
+\end{proof}
+
+\section{Monotone Potentials and Safe Pruning}
+
+For each agent define
+\[
+  \Phi_i^g=\delta_i^g+r_i^g+p_i,
+  \qquad
+  \Phi_i^m=\delta_i^m+r_i^g+\max\{p_i,q_i\}.
+\]
+
+\begin{lemma}[Monotone potentials]\label{lem:potential}
+Under every legal transition, $\Phi_i^g$ and $\Phi_i^m$ do not increase, and $\delta_i^c$ does not increase.
+\end{lemma}
+\begin{proof}
+Fix agent $i$. If the item is a good for $i$ and is assigned to $i$, then $\delta_i^g$ and $\delta_i^m$ each increase by one while $r_i^g$ decreases by one; both potentials are unchanged. If it is a good for $i$ and is assigned elsewhere, $r_i^g$ decreases by one and $p_i$ changes by at most one from zero to one, so both potentials do not increase. If the item is a chore for $i$ and is assigned to $i$, then $\delta_i^m$ decreases by one and $\max\{p_i,q_i\}$ increases by at most one; hence $\Phi_i^m$ does not increase. Neither $\Phi_i^g$ nor $\delta_i^c$ increases in this case, and $\delta_i^c$ in fact decreases by one. If the chore is assigned elsewhere, only $r_i^c$ changes. A zero value changes nothing. These cases exhaust all transitions.
+\end{proof}
+
+\begin{corollary}[Sound losing-state pruning]\label{cor:prune}
+If, at any state, one of the following holds for some agent $i$,
+\[
+  \Phi_i^g<0,\qquad \Phi_i^m<0,\qquad \delta_i^c<-1,
+\]
+then no continuation can satisfy simultaneous PROP1.
+\end{corollary}
+\begin{proof}
+At termination, $r_i^g=0$, so $\Phi_i^g=\delta_i^g+p_i$ and $\Phi_i^m=\delta_i^m+\max\{p_i,q_i\}$. By Lemma~\ref{lem:potential}, these potentials cannot increase, so a negative value remains negative at termination and violates the corresponding terminal condition. Also $\delta_i^c$ cannot increase and $q_i\leq1$. If $\delta_i^c<-1$, then at termination $\delta_i^c+q_i\leq\delta_i^c+1<0$, violating the chores condition.
+\end{proof}
+
+\section{Terminal Canonicalisation and Symmetry}
+
+\begin{lemma}[Terminal sink]\label{lem:sink}
+If an agent has $r_i^g=r_i^c=0$ and passes the terminal test, its local state may be replaced by
+\[
+  (0,0,0,0,0,1,1)
+\]
+without changing the value of the continuation game.
+\end{lemma}
+\begin{proof}
+When both remaining counts are zero, every future item has value zero to this agent. Consequently its local state and terminal outcome cannot change. The replacement tuple also passes the terminal test. The agent remains an available recipient, and assigning an item that she values at zero has exactly the same effect on the other agents as before. Thus the replacement preserves every continuation outcome.
+\end{proof}
+
+\begin{proposition}[Agent-permutation symmetry]\label{prop:symmetry}
+The win/lose value of a state is invariant under any permutation of the agents. Hence the global state may be stored as a sorted tuple of local states without changing the game value.
+\end{proposition}
+\begin{proof}
+The legality of a valuation vector is coordinatewise in the remaining counts, the transition rules are identical for every agent, and the terminal conditions are agentwise and use the common denominator $n$. Relabelling the agents and applying the same permutation to every future valuation vector and recipient choice gives an isomorphism of the game tree. Sorting the local tuples chooses one canonical representative from each relabelling orbit.
+\end{proof}
+
+\section{Exact Minimax Dynamic Program}
+
+For a state $\sigma$, let $\mathcal V(\sigma)$ be the set of nonzero valuation vectors whose coordinates respect the remaining goods and chores counts. More explicitly, coordinate $i$ belongs to $\{0,+1\}$ if $r_i^g>0$ and $r_i^c=0$, to $\{0,-1\}$ if $r_i^g=0$ and $r_i^c>0$, to $\{-1,0,+1\}$ if both counts are positive, and to $\{0\}$ if both are zero. The all-zero vector is excluded because it has no effect on any fairness statistic.
+
+Let $W(\sigma)$ mean that the allocation player has a deterministic strategy guaranteeing simultaneous PROP1 from state $\sigma$. A state is losing if a completed agent already fails its terminal test. A state with all agents completed and passing is winning. Otherwise, the exact recurrence is
+\[
+  W(\sigma)=
+  \bigwedge_{v\in\mathcal V(\sigma)}
+  \left(\bigvee_{a\in N}W\bigl(T(\sigma,v,a)\bigr)\right),
+\]
+where a successor that completes an agent in a failing state is defined to be losing. Here $T$ is the transition of Lemma~\ref{lem:transition} followed by the terminal-sink and symmetry canonicalisations.
+
+\begin{theorem}[Exactness of the minimax recurrence]\label{thm:exact}
+For every fixed integer profile $(G_i,C_i)_{i\in N}$, the recurrence above decides exactly whether a deterministic online algorithm can guarantee simultaneous PROP1 against an adaptive adversary on all ternary valuation sequences with those totals.
+\end{theorem}
+\begin{proof}
+Let $R(\sigma)=\sum_i(r_i^g+r_i^c)$. Every legal nonzero valuation vector decreases $R$ by at least one. Therefore the game has finite depth at most $R(\sigma^0)$. We prove correctness by backward induction on $R$. At $R=0$, the terminal tests decide the outcome exactly. For $R>0$, the adversary chooses any legal next valuation vector $v$; after observing it, the algorithm chooses a recipient $a$. The algorithm can force a win if and only if, for every legal adversary move $v$, there exists a recipient $a$ whose successor is winning. By the induction hypothesis, the recursive value of each successor is exact. This is precisely the displayed recurrence.
+\end{proof}
+
+\subsection{State-space bound}
+For a fixed agent with totals $(G_i,C_i)$, the pair $(r_i^g,u_i^+)$ has at most
+\[
+  \sum_{r=0}^{G_i}(G_i-r+1)=\binom{G_i+2}{2}
+\]
+possibilities. The pair $(r_i^c,u_i^-)$ has at most $\binom{C_i+2}{2}$ possibilities, and the flags $(p_i,q_i)$ have at most four possibilities. The slacks are determined by these variables and the known totals. Thus the number of local states is at most
+\[
+  4\binom{G_i+2}{2}\binom{C_i+2}{2}.
+\]
+The number of labelled global states is at most the product of these bounds over all agents. Each state has at most $3^n-1$ adversarial valuation vectors, and each vector has $n$ possible recipients. Therefore, with memoisation, a direct implementation has time bounded by
+\[
+  O\!\left(|\mathcal S|\,n(3^n-1)\right)
+\]
+and space $O(|\mathcal S|)$, where $\mathcal S$ is the reachable state set. For fixed $n$, this is pseudo-polynomial in the numerical totals; it is not polynomial in their binary encoding in general.
+
+\section{Computational Methodology}
+
+\subsection{Exact solver}
+We implemented the recurrence in Python 3.13.5. The solver stores a sorted tuple of local states, memoises the win/lose value, uses the monotone-potential pruning rule of Corollary~\ref{cor:prune}, and replaces completed successful agents by the terminal sink of Lemma~\ref{lem:sink}. For each adversarial valuation vector, it tests recipients until it finds a winning continuation or proves that the vector defeats every response.
+
+\subsection{Independent labelled-state reference}
+We implemented a second recursive solver that stores, for each labelled agent, remaining goods and chores, allocated goods and chores, and the two correction flags. It does not use slack variables, potential pruning, terminal sinks, or symmetry sorting. Its terminal checks are evaluated directly by multiplying the proportionality inequalities by $n$, so no floating-point arithmetic is used. This implementation serves as an independent check on smaller instances; it is not used to generate the full 495-profile census.
+
+\subsection{Profile families}
+Profiles are considered up to agent relabelling. For a bound $B$, each agent's total pair $(G_i,C_i)$ is selected from $(B+1)^2$ possibilities. A four-agent profile is therefore a multiset of four such pairs, and the number of profiles is
+\[
+  \binom{(B+1)^2+3}{4}.
+\]
+For $B=1$, this gives $\binom{7}{4}=35$ profiles. For $B=2$, it gives $\binom{12}{4}=495$ profiles.
+
+The experiment suite consists of:
+\begin{enumerate}[label=(\arabic*)]
+  \item all profiles for $n=1,2,3$ with $G_i,C_i\in\{0,1,2\}$, compared against the labelled reference solver (219 profiles total);
+  \item all four-agent profiles with $G_i,C_i\in\{0,1\}$, compared against the labelled reference solver (35 profiles);
+  \item all four-agent profiles with $G_i,C_i\in\{0,1,2\}$, comparing pruned and unpruned canonical-state dynamic programs (495 profiles);
+  \item six selected four-agent profiles with $G_i,C_i\in\{0,1,2\}$, comparing the unpruned canonical-state solver against the labelled reference solver.
+\end{enumerate}
+
+All computations use exact integer arithmetic. The scripts, profile-level CSV, JSON summary, and unit-test output are included in the accompanying reproducibility archive.
+
+\section{Computational Results}
+
+\subsection{Profile census}
+Table~\ref{tab:census} summarises the profile outcomes. A profile is called \emph{winning} if the exact minimax recurrence returns true, meaning that a deterministic online strategy exists for every admissible adaptive sequence with that fixed totals profile.
+
+\begin{table}[ht]
+\centering
+\caption{Exact profile census for ternary simultaneous PROP1.}
+\label{tab:census}
+\begin{tabular}{lrrrr}
+\toprule
+Agent count & Per-agent bound & Profiles & Winning & Losing\\
+\midrule
+1 & $G_i,C_i\leq2$ & 9 & 9 & 0\\
+2 & $G_i,C_i\leq2$ & 45 & 45 & 0\\
+3 & $G_i,C_i\leq2$ & 165 & 165 & 0\\
+4 & $G_i,C_i\leq1$ & 35 & 35 & 0\\
+4 & $G_i,C_i\leq2$ & 495 & 495 & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For the 219 profiles with at most three agents, the fast solver and the labelled reference solver returned identical outcomes on every profile. The same was true for all 35 four-agent profiles with per-agent totals at most one. For the 495-profile four-agent census with totals at most two, the pruned and unpruned canonical-state solvers returned identical outcomes on every profile. The labelled reference solver was additionally run on six selected profiles from this family, including the symmetric maximum profile $(G_i,C_i)=(2,2)$ for all four agents; no disagreement was observed.
+
+\subsection{Search effort}
+The pruned census over the 495 four-agent profiles visited 160,994 canonical states in total, examined 2,752,695 adversarial valuation vectors and 3,149,468 allocation transitions, and registered 4,193 potential-prune events. The largest single profile was the symmetric profile $G=(2,2,2,2)$ and $C=(2,2,2,2)$, for which 9,199 canonical states were visited. The combined pruned and unpruned sweep took 21.76 seconds in the recorded environment (Python 3.13.5 on 64-bit Linux; elapsed time is environment-dependent).
+
+\begin{table}[ht]
+\centering
+\caption{Aggregate search effort for the $n=4$, $G_i,C_i\leq2$ census.}
+\label{tab:effort}
+\begin{tabular}{lr}
+\toprule
+Quantity & Value\\
+\midrule
+Canonical profiles & 495\\
+Canonical states visited (pruned runs) & 160,994\\
+Adversarial valuation vectors examined & 2,752,695\\
+Allocation transitions examined & 3,149,468\\
+Potential-prune events & 4,193\\
+Maximum states in one profile & 9,199\\
+Pruned/unpruned outcome mismatches & 0\\
+Elapsed time for pruned and unpruned sweeps & 21.76 s\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Interpretation}
+The census establishes a finite computational fact: in the tested range, every four-agent ternary totals profile with each agent having at most two goods and at most two chores admits a deterministic online strategy for simultaneous PROP1. This is consistent with the fact that the unrestricted four-agent case is unresolved in the general mixed-manna model. The computation does not imply that every four-agent profile is winning, nor does it extend to arbitrary real item values. A positive result for a finite set of integer profiles cannot settle a general real-valued problem.
+
+\section{Limitations and Scope}
+
+The results have several explicit limitations.
+\begin{enumerate}
+  \item \textbf{Ternary values only.} The state representation uses unit-magnitude goods and chores. General real-valued items require tracking magnitudes and potentially different correction values.
+  \item \textbf{Exact known totals.} The model assumes that each $G_i$ and $C_i$ is known exactly. It does not address prediction error or partial information.
+  \item \textbf{No eligibility constraints.} Every arriving item can be allocated to any agent. Eligibility-aware fairness requires a different benchmark and a separate analysis.
+  \item \textbf{Deterministic allocation.} The minimax recurrence quantifies over deterministic recipient choices. Randomised algorithms are not analysed.
+  \item \textbf{Bounded computational census.} The $n=4$ enumeration is exhaustive only for the stated finite range. It does not prove a universal four-agent guarantee.
+  \item \textbf{Submission novelty.} The exact dynamic-programming formulation and small-profile census are not presented as a resolution of a major open conjecture. A venue requiring a new general theorem may regard the current contribution as insufficient without a stronger structural result or larger-scale certificate.
+\end{enumerate}
+
+\section{Conclusion}
+
+We formulated simultaneous mixed-manna, goods, and chores PROP1 as an exact finite-state online game for ternary valuations with known totals. The state records remaining goods and chores counts, three integer fairness slacks, and two one-item correction flags. We proved the state-transition rules, monotone-potential pruning conditions, terminal-sink canonicalisation, permutation symmetry, and exact minimax recurrence. The resulting dynamic program is pseudo-polynomial in the numerical totals for a fixed number of agents.
+
+The executed census found winning strategies for all 495 four-agent profiles, up to relabelling, with each agent's goods and chores totals at most two. Independent labelled-state checks agreed on all smaller profiles tested and on six selected four-agent profiles at the larger bound. These computations provide a reproducible bounded-instance baseline for investigating the four-agent problem. They do not settle the general four-agent question or extend the result to real-valued valuations, eligibility constraints, or imperfect predictions.
+
+\section*{Reproducibility}
+The accompanying archive contains the exact-state solver, a labelled-state reference implementation, automated tests, the experiment driver, the profile-level CSV, and the machine-readable result summary. Reproduction instructions are in \texttt{README.md}. All reported experiment results are generated by the included code; no simulated or illustrative outcomes are presented as observed results.
+
+\begin{thebibliography}{99}\footnotesize\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
+
+\bibitem[Biburger et~al.(2026)]{biburger2026}
+J.~Biburger, N.~Megow, and G.~Shahkarami.
+\newblock Online fair division under eligibility constraints.
+\newblock arXiv:2610.08064, 2026.
+\newblock \url{https://arxiv.org/abs/2610.08064}.
+
+\bibitem[Amanatidis et~al.(2026)]{amanatidis2026}
+G.~Amanatidis, G.~Giaconi, E.~Markakis, and N.~Protopapas.
+\newblock Online fair division meets reordering buffers.
+\newblock arXiv:2607.01159, 2026.
+\newblock \url{https://arxiv.org/abs/2607.01159}.
+
+\bibitem[Choi et~al.(2026)]{choi2026}
+K.-W. Choi, M.~Li, and N.~Teh.
+\newblock Temporal fair division of indivisible mixed manna: Tractable settings.
+\newblock arXiv:2608.20033, 2026.
+\newblock \url{https://arxiv.org/abs/2608.20033}.
+
+\bibitem[Neoh et~al.(2026)]{neoh2026}
+T.~Y. Neoh, J.~Peters, and N.~Teh.
+\newblock Online fair division with additional information.
+\newblock In \emph{Proceedings of the 43rd International Conference on Machine Learning},
+  volume 306 of \emph{Proceedings of Machine Learning Research}, pages 92207--92241, 2026.
+\newblock \url{https://proceedings.mlr.press/v306/neoh26a.html}.
+
+\bibitem[Teh(2026)]{teh2026}
+N.~Teh.
+\newblock Online fair division of mixed manna with predictions.
+\newblock arXiv:2612.48210, 2026.
+\newblock \url{https://arxiv.org/abs/2612.48210}.
+
+\end{thebibliography}
+\end{document}

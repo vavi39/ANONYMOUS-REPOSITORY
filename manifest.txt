@@ -1,0 +1,17 @@
+main.pdf
+main.tex
+references.bib
+README.md
+submission_readiness.md
+run_all.sh
+mixed_manna_solver_audited.py
+bruteforce_reference.py
+experiments.py
+test_solver.py
+conference/main_iwoca.pdf
+conference/main_iwoca.tex
+results/results_summary.json
+results/n4_profiles_bound2.csv
+results/experiment_log.txt
+results/experiment_stdout_rerun.txt
+results/unit_test_output.txt
